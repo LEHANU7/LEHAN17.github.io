@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>输入歌名，查原唱</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; }
+    .search-box { display: flex; gap: 10px; margin-bottom: 20px; }
+    input { flex: 1; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+    button { padding: 12px 24px; font-size: 16px; background: #1a1a1a; color: white; border: none; border-radius: 8px; cursor: pointer; }
+    .result-item { padding: 14px; border-radius: 10px; background: #f5f5f5; margin-bottom: 10px; }
+    .song-name { font-weight: bold; font-size: 16px; }
+    .artist-name { color: #555; margin-top: 4px; }
+    .note { color: #999; font-size: 13px; margin-top: 6px; }
+    .loading, .empty, .error { padding: 20px; text-align: center; color: #888; }
+    .error { color: #d93025; }
+  </style>
+</head>
+<body>
+  <h1>输入歌名，查原唱</h1>
+  <div class="search-box">
+    <input id="keyword" placeholder="例如：泡沫、晴天、后来" />
+    <button id="searchBtn">查询</button>
+  </div>
+  <div id="status"></div>
+  <div id="results"></div>
+
+  <script>
+    // 本地规则表：优先命中，减少对 API 的依赖
+    const RULES = {
+      "泡沫": "G.E.M. 邓紫棋",
+      "晴天": "周杰伦",
+      "后来": "刘若英",
+      "演员": "薛之谦",
+      "年少有为": "李荣浩"
+    };
+
+    // 过滤翻唱/Live/Remix 的关键词
+    const FILTER_WORDS = ["live", "cover", "remix", "伴奏", "翻唱", "演唱会", "现场"];
+
+    const input = document.getElementById("keyword");
+    const btn = document.getElementById("searchBtn");
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+
+    function isFiltered(song) {
+      const text = (song.trackName + " " + song.artistName).toLowerCase();
+      return FILTER_WORDS.some(w => text.includes(w));
+    }
+
+    async function search() {
+      const keyword = input.value.trim();
+      if (!keyword) {
+        statusEl.innerHTML = '<div class="empty">请先输入歌名</div>';
+        resultsEl.innerHTML = "";
+        return;
+      }
+
+      // 1. 先查本地规则表
+      if (RULES[keyword]) {
+        statusEl.innerHTML = "";
+        resultsEl.innerHTML = `
+          <div class="result-item">
+            <div class="song-name">${keyword}</div>
+            <div class="artist-name">原唱（本地规则）：${RULES[keyword]}</div>
+          </div>
+        `;
+        return;
+      }
+
+      // 2. 调用 iTunes API
+      statusEl.innerHTML = '<div class="loading">查询中...</div>';
+      resultsEl.innerHTML = "";
+
+      try {
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}&media=music&entity=song&limit=10`;
+        const res = await fetch(url);
+        const data = await res.json();
+        const list = (data.results || []).filter(s => !isFiltered(s));
+
+        if (list.length === 0) {
+          statusEl.innerHTML = '<div class="empty">没有找到相关歌曲，或结果均为翻唱/Live 版本。</div>';
+          return;
+        }
+
+        statusEl.innerHTML = "";
+        resultsEl.innerHTML = list.map(s => `
+          <div class="result-item">
+            <div class="song-name">${s.trackName}</div>
+            <div class="artist-name">歌手：${s.artistName}</div>
+            <div class="note">专辑：${s.collectionName || "未知"}</div>
+          </div>
+        `).join("");
+      } catch (e) {
+        statusEl.innerHTML = '<div class="error">请求失败，请检查网络或稍后重试。</div>';
+        console.error(e);
+      }
+    }
+
+    btn.addEventListener("click", search);
+    input.addEventListener("keydown", e => { if (e.key === "Enter") search(); });
+  </script>
+</body>
+</html>
